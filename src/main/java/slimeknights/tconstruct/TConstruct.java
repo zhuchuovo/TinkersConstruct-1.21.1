@@ -43,6 +43,7 @@ import slimeknights.tconstruct.tables.TinkerTables;
 import slimeknights.tconstruct.tools.TinkerModifiers;
 import slimeknights.tconstruct.tools.TinkerToolParts;
 import slimeknights.tconstruct.tools.TinkerTools;
+import slimeknights.tconstruct.tools.modifiers.NetheriteFireProtection;
 import slimeknights.tconstruct.world.TinkerStructures;
 import slimeknights.tconstruct.world.TinkerWorld;
 
@@ -94,6 +95,9 @@ public class TConstruct {
     // smeltery
     bus.register(new TinkerSmeltery());
     bus.register(new TinkerFluids());
+
+    // Armor with the netherite modifier ignores fire durability damage like vanilla netherite armor
+    NeoForge.EVENT_BUS.addListener(NetheriteFireProtection::onArmorHurt);
 
     // init deferred registers
     TinkerModule.initRegisters();
