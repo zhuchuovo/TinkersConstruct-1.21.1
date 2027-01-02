@@ -2,12 +2,17 @@ package slimeknights.tconstruct.tools.modules;
 
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -38,6 +43,8 @@ import slimeknights.tconstruct.library.recipe.melting.IMeltingRecipe;
 import slimeknights.tconstruct.library.tools.context.ToolAttackContext;
 import slimeknights.tconstruct.library.tools.definition.module.ToolHooks;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
+import slimeknights.tconstruct.library.tools.nbt.ToolStack;
+import slimeknights.tconstruct.library.utils.ItemStackUtil;
 import slimeknights.tconstruct.smeltery.block.entity.module.EntityMeltingModule;
 
 import javax.annotation.Nullable;
@@ -201,6 +208,45 @@ public record MeltingModule(LevelingInt temperature, LevelingInt nuggetsPerMetal
     }
     if (isDirty) {
       TANK_HELPER.setFluid(tool, current);
+      syncMeltedFluidToHeldTool(tool, modifier, context);
+    }
+  }
+
+  /**
+   * Vanilla passes a copy of the main-hand stack as {@code LootContextParams.TOOL}; TConstruct's own mineBlock
+   * refresh replaces the real stack's CUSTOM_DATA, so the tank fluid written by this hook lands on that stale copy.
+   * Copy the melted fluid to the live held stack and force a slot sync so the client keeps the new tank NBT.
+   */
+  private static void syncMeltedFluidToHeldTool(IToolStackView tool, ModifierEntry modifier, LootContext context) {
+    if (!(context.getParamOrNull(LootContextParams.THIS_ENTITY) instanceof Player player)) {
+      return;
+    }
+    ItemStack liveStack = player.getMainHandItem();
+    if (liveStack.isEmpty() || liveStack.getItem() != tool.getItem()) {
+      return;
+    }
+    ToolStack liveTool = ToolStack.from(liveStack);
+    if (liveTool.getModifiers().getLevel(modifier.getId()) <= 0) {
+      return;
+    }
+    FluidStack melted = TANK_HELPER.getFluid(tool);
+    if (melted.isEmpty()) {
+      return;
+    }
+    TANK_HELPER.setFluid(liveTool, melted.copy());
+
+    // Re-install as a fresh CUSTOM_DATA component so component comparison sees the new tank NBT.
+    CompoundTag tag = ItemStackUtil.getTag(liveStack);
+    if (tag != null) {
+      liveStack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag.copy()));
+    }
+
+    // Force a full slot sync so the client's copy also gets the fluid and cannot overwrite it later.
+    if (player instanceof ServerPlayer serverPlayer && serverPlayer.connection != null) {
+      serverPlayer.inventoryMenu.sendAllDataToRemote();
+      if (serverPlayer.containerMenu != serverPlayer.inventoryMenu) {
+        serverPlayer.containerMenu.sendAllDataToRemote();
+      }
     }
   }
 
